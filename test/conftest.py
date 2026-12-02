@@ -39,6 +39,8 @@ import pytest_asyncio
 import turso
 import turso.aio
 
+from test.e2e.harness import load_module
+
 if typing.TYPE_CHECKING:
     import collections.abc
 
@@ -172,6 +174,9 @@ async def asyncpg_conn(
 async def psycopg_async_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.AsyncGenerator[psycopg.AsyncConnection[psycopg.rows.TupleRow], typing.Any]:
+    # psycopg snapshots the global adapters registry at connect() time; import a
+    # generated module first so its raw-text json/jsonb loader is registered.
+    load_module("psycopg_async", "dataclass", "functions", "queries")
     _used_engines.add("postgres")
     dsn = get_dsn(request.config)
     conn = await psycopg.AsyncConnection.connect(dsn, autocommit=True)
@@ -186,6 +191,9 @@ async def psycopg_async_conn(
 def psycopg_sync_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.Generator[psycopg.Connection[psycopg.rows.TupleRow], typing.Any]:
+    # psycopg snapshots the global adapters registry at connect() time; import a
+    # generated module first so its raw-text json/jsonb loader is registered.
+    load_module("psycopg_sync", "dataclass", "functions", "queries")
     _used_engines.add("postgres")
     dsn = get_dsn(request.config)
     conn = psycopg.connect(dsn, autocommit=True)
