@@ -17,19 +17,4 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
-"""With omit_typechecking_block the driver hook executes at module level.
-
-Importing the generated modules is the whole test: the ConnectionLike and
-QueryResultsArgsType aliases execute at module level, which the lazy PEP 695
-alias form must keep safe.
-"""
-
-from __future__ import annotations
-
-from test.driver_psycopg_sync.omit_tc.classes import queries_enum_override as classes_module
-from test.driver_psycopg_sync.omit_tc.functions import queries_enum_override as functions_module
-
-
-def test_omit_typechecking_modules_import_at_runtime() -> None:
-    assert classes_module.INSERT_ENUM_OVERRIDE
-    assert functions_module.INSERT_ENUM_OVERRIDE
+"""End-to-end test suites parameterized across drivers, models, and styles."""

@@ -17,6 +17,8 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
+"""Pytest fixtures and database lifecycle management for E2E suites."""
+
 from __future__ import annotations
 
 import asyncio
@@ -33,12 +35,14 @@ import psycopg
 import psycopg.rows
 import pymysql
 import pytest
+import pytest_asyncio
 import turso
 import turso.aio
 
+from test.e2e.harness import load_module
+
 if typing.TYPE_CHECKING:
     import collections.abc
-import pytest_asyncio
 
 ASYNCPG_PATH = pathlib.Path(__file__).parent / "driver_asyncpg"
 PSYCOPG_ASYNC_PATH = pathlib.Path(__file__).parent / "driver_psycopg_async"
@@ -50,15 +54,19 @@ TURSO_ASYNC_PATH = pathlib.Path(__file__).parent / "driver_turso_async"
 PYMYSQL_PATH = pathlib.Path(__file__).parent / "driver_pymysql"
 ASYNCMY_PATH = pathlib.Path(__file__).parent / "driver_asyncmy"
 
+_used_engines: set[str] = set()
+
 # All postgres suites share the same tables, so their session teardowns must
 # clean the same list; a single constant keeps them from diverging.
 _POSTGRES_CLEANUP: typing.Final = """
     DELETE FROM test_postgres_types;
     DELETE FROM test_inner_postgres_types;
+    DELETE FROM test_type_override;
     DELETE FROM test_copy_from;
     DELETE FROM test_copy_override;
     DELETE FROM test_converters;
     DELETE FROM test_converter_array;
+    DELETE FROM test_field_namings;
     DELETE FROM test_invalid_identifiers;
     DELETE FROM test_enum_types;
     DELETE FROM test_enum_override;
@@ -90,20 +98,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--db",
         action="store",
-        help="the db uri needed to connect to the db",
-        required=True,
+        default="postgresql://root:187187@localhost:5432/root",
+        help="the PostgreSQL URI used by postgres E2E suites",
     )
     parser.addoption(
         "--sqlite-db",
         action="store",
-        default="sqlite.db",
-        help="the sqlite db uri needed to connect to the db",
+        default=":memory:",
+        help="the SQLite database path or ':memory:' for sqlite3/aiosqlite suites",
     )
     parser.addoption(
         "--mysql-db",
         action="store",
         default="mysql://root:187187@localhost:3306/root",
-        help="the mysql db uri needed to connect to the db",
+        help="the MySQL URI used by mysql E2E suites",
     )
 
 
@@ -120,22 +128,17 @@ def get_mysql_kwargs(config: pytest.Config) -> dict[str, typing.Any]:
     if dsn is None or not isinstance(dsn, str):
         msg = "--mysql-db option is missing"
         raise ValueError(msg)
-    # PyMySQL and asyncmy take keyword arguments, not a URI. Credentials
-    # may be percent-encoded in the URI form.
     parsed = urllib.parse.urlsplit(dsn)
     return {
         "host": parsed.hostname or "localhost",
         "port": parsed.port or 3306,
         "user": urllib.parse.unquote(parsed.username or "root"),
         "password": urllib.parse.unquote(parsed.password or ""),
-        # An empty path falls back to the option default's database.
         "database": urllib.parse.unquote(parsed.path.lstrip("/")) or "root",
     }
 
 
 def _mysql_statements(schema: str) -> list[str]:
-    # Neither MySQL driver has executescript, and execute runs a single
-    # statement; the schema files contain no semicolons inside literals.
     return [stmt for stmt in schema.split(";") if stmt.strip()]
 
 
@@ -147,39 +150,36 @@ def get_sqlite_dsn(config: pytest.Config) -> str:
     return dsn
 
 
+if sys.platform == "win32":
+
+    @pytest.fixture(scope="session")
+    def event_loop_policy() -> asyncio.AbstractEventLoopPolicy:
+        return asyncio.WindowsSelectorEventLoopPolicy()
+
+
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def asyncpg_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.AsyncGenerator[asyncpg.Connection[asyncpg.Record], typing.Any]:
+    _used_engines.add("postgres")
     dsn = get_dsn(request.config)
     conn = await asyncpg.connect(dsn)
-
     await conn.execute((ASYNCPG_PATH / "schema.sql").read_text())
     yield conn
     await conn.execute(_POSTGRES_CLEANUP)
     await conn.close()
 
 
-if sys.platform == "win32":
-
-    @pytest.fixture(scope="session")
-    def event_loop_policy() -> asyncio.AbstractEventLoopPolicy:
-        # psycopg's async support refuses the default ProactorEventLoop.
-        return asyncio.WindowsSelectorEventLoopPolicy()
-
-
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def psycopg_async_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.AsyncGenerator[psycopg.AsyncConnection[psycopg.rows.TupleRow], typing.Any]:
+    # psycopg snapshots the global adapters registry at connect() time; import a
+    # generated module first so its raw-text json/jsonb loader is registered.
+    load_module("psycopg_async", "dataclass", "functions", "queries")
+    _used_engines.add("postgres")
     dsn = get_dsn(request.config)
-    # autocommit matches asyncpg's per-statement semantics and keeps one
-    # failing test from poisoning the shared connection's transaction.
     conn = await psycopg.AsyncConnection.connect(dsn, autocommit=True)
-
-    # The schema shares its tables with the asyncpg suite; both suites clean
-    # the same tables at session end, which is idempotent. psycopg's execute
-    # is typed LiteralString, hence the cast for the file contents.
     schema = typing.cast("typing.LiteralString", (PSYCOPG_ASYNC_PATH / "schema.sql").read_text())
     await conn.execute(schema)
     yield conn
@@ -191,11 +191,12 @@ async def psycopg_async_conn(
 def psycopg_sync_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.Generator[psycopg.Connection[psycopg.rows.TupleRow], typing.Any]:
+    # psycopg snapshots the global adapters registry at connect() time; import a
+    # generated module first so its raw-text json/jsonb loader is registered.
+    load_module("psycopg_sync", "dataclass", "functions", "queries")
+    _used_engines.add("postgres")
     dsn = get_dsn(request.config)
-    # autocommit matches the async psycopg fixture's semantics and keeps one
-    # failing test from poisoning the shared connection's transaction.
     conn = psycopg.connect(dsn, autocommit=True)
-
     schema = typing.cast("typing.LiteralString", (PSYCOPG_SYNC_PATH / "schema.sql").read_text())
     conn.execute(schema)
     yield conn
@@ -203,41 +204,42 @@ def psycopg_sync_conn(
     conn.close()
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture(scope="session")
 def sqlite3_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.Generator[sqlite3.Connection, typing.Any]:
     dsn = get_sqlite_dsn(request.config)
+    if dsn != ":memory:":
+        _used_engines.add("sqlite_file")
     conn = sqlite3.connect(dsn, detect_types=sqlite3.PARSE_DECLTYPES)
     conn.executescript((SQLITE3_PATH / "schema.sql").read_text())
     conn.commit()
     yield conn
-
-    conn.executescript("DELETE FROM test_sqlite_types;DELETE FROM test_inner_sqlite_types;DELETE FROM test_override_conversion;DELETE FROM test_type_override;DELETE FROM test_case_sensitivity;DELETE FROM test_reserved_args;DELETE FROM test_unknown_override;DELETE FROM test_any_param;DELETE FROM test_slice;")
+    conn.executescript(
+        "DELETE FROM test_sqlite_types;DELETE FROM test_inner_sqlite_types;DELETE FROM test_override_conversion;DELETE FROM test_type_override;DELETE FROM test_case_sensitivity;DELETE FROM test_reserved_args;DELETE FROM test_unknown_override;DELETE FROM test_any_param;DELETE FROM test_slice;",
+    )
     conn.commit()
     conn.close()
 
 
-@pytest_asyncio.fixture(scope="class", loop_scope="session")
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def aiosqlite_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.AsyncGenerator[aiosqlite.Connection, typing.Any]:
     dsn = get_sqlite_dsn(request.config)
+    if dsn != ":memory:":
+        _used_engines.add("sqlite_file")
     conn = await aiosqlite.connect(dsn, detect_types=sqlite3.PARSE_DECLTYPES)
     await conn.executescript((AIOSQLITE_PATH / "schema.sql").read_text())
     await conn.commit()
     yield conn
-
-    await conn.executescript("""DELETE FROM test_sqlite_types;DELETE FROM test_inner_sqlite_types;DELETE FROM test_type_override;DELETE FROM test_slice;""")
+    await conn.executescript("DELETE FROM test_sqlite_types;DELETE FROM test_inner_sqlite_types;DELETE FROM test_type_override;DELETE FROM test_slice;")
     await conn.commit()
     await conn.close()
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture(scope="session")
 def turso_sync_conn() -> collections.abc.Generator[turso.Connection, typing.Any]:
-    # A fresh in-memory database per test class: turso needs no shared file,
-    # so no state can leak between classes, drivers, or aborted runs, and no
-    # cleanup scripts are needed.
     conn = turso.connect(":memory:")
     conn.executescript((TURSO_SYNC_PATH / "schema.sql").read_text())
     conn.commit()
@@ -245,7 +247,7 @@ def turso_sync_conn() -> collections.abc.Generator[turso.Connection, typing.Any]
     conn.close()
 
 
-@pytest_asyncio.fixture(scope="class", loop_scope="session")
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def turso_async_conn() -> collections.abc.AsyncGenerator[turso.aio.Connection, typing.Any]:
     conn = await turso.aio.connect(":memory:")
     await conn.executescript((TURSO_ASYNC_PATH / "schema.sql").read_text())
@@ -258,8 +260,7 @@ async def turso_async_conn() -> collections.abc.AsyncGenerator[turso.aio.Connect
 def pymysql_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.Generator[pymysql.Connection, typing.Any]:
-    # autocommit matches the psycopg fixtures' per-statement semantics and
-    # keeps one failing test from poisoning the shared connection.
+    _used_engines.add("mysql")
     conn = pymysql.connect(autocommit=True, **get_mysql_kwargs(request.config))
     with conn.cursor() as cur:
         for stmt in _mysql_statements((PYMYSQL_PATH / "schema.sql").read_text()):
@@ -275,9 +276,7 @@ def pymysql_conn(
 async def asyncmy_conn(
     request: pytest.FixtureRequest,
 ) -> collections.abc.AsyncGenerator[asyncmy.Connection, typing.Any]:
-    # asyncmy's stubs leave connect/execute parameters unannotated, which
-    # pyright strict reports; the generated asyncmy modules carry the same
-    # suppression.
+    _used_engines.add("mysql")
     conn = await asyncmy.connect(autocommit=True, **get_mysql_kwargs(request.config))  # pyright: ignore[reportUnknownMemberType]
     async with conn.cursor() as cur:
         for stmt in _mysql_statements((ASYNCMY_PATH / "schema.sql").read_text()):
@@ -289,9 +288,7 @@ async def asyncmy_conn(
     await conn.ensure_closed()
 
 
-def pymysql_delete_all(config: pytest.Config) -> None:
-    # An aborted run leaves the fixed-id rows behind and the next run fails
-    # with an IntegrityError; the schemas recreate everything (IF NOT EXISTS).
+def _pymysql_delete_all(config: pytest.Config) -> None:
     conn = pymysql.connect(autocommit=True, **get_mysql_kwargs(config))
     with conn.cursor() as cur:
         for stmt in _mysql_statements((PYMYSQL_PATH / "schema.sql").read_text()):
@@ -301,29 +298,26 @@ def pymysql_delete_all(config: pytest.Config) -> None:
     conn.close()
 
 
-async def asyncpg_delete_all(dsn: str) -> None:
+async def _asyncpg_delete_all(dsn: str) -> None:
     conn = await asyncpg.connect(dsn)
-
-    await conn.execute("""
-    DELETE FROM test_postgres_types;
-    DELETE FROM test_inner_postgres_types;
+    await conn.execute(
+        """
+        DELETE FROM test_postgres_types;
+        DELETE FROM test_inner_postgres_types;
+        DELETE FROM test_type_override;
         DELETE FROM test_copy_from;
         DROP TABLE IF EXISTS test_copy_override;
         DROP TABLE IF EXISTS test_invalid_identifiers;
         DROP TABLE IF EXISTS "3rd_party_stats";
-    """)
+        """,
+    )
     await conn.close()
 
 
-async def aiosqlite_delete_all(dsn: str) -> None:
+async def _aiosqlite_delete_all(dsn: str) -> None:
     conn = await aiosqlite.connect(dsn, detect_types=sqlite3.PARSE_DECLTYPES)
-
-    # DROP IF EXISTS: most of these tables only exist once the sqlite3 driver
-    # schema ran; test_slice is in both schemas but is dropped so older db
-    # files pick up column changes. The schemas recreate everything
-    # (IF NOT EXISTS) on the next run. Without this an aborted run leaves the
-    # fixed-id rows behind and the next run fails with an IntegrityError.
-    await conn.executescript("""
+    await conn.executescript(
+        """
         DELETE FROM test_sqlite_types;
         DELETE FROM test_inner_sqlite_types;
         DELETE FROM test_type_override;
@@ -332,18 +326,23 @@ async def aiosqlite_delete_all(dsn: str) -> None:
         DROP TABLE IF EXISTS test_case_sensitivity;
         DROP TABLE IF EXISTS test_reserved_args;
         DROP TABLE IF EXISTS test_unknown_override;
-    """)
+        DROP TABLE IF EXISTS test_any_param;
+        """,
+    )
     await conn.commit()
     await conn.close()
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: pytest.ExitCode) -> None:  # ruff:ignore[unused-function-argument]
-    async def _delete_all(conf: pytest.Config) -> None:
-        postgres_dsn = get_dsn(conf)
-        await asyncpg_delete_all(postgres_dsn)
+    """Clean up only the database engines whose fixtures actually ran."""
 
-        aiosqlite_dsn = get_sqlite_dsn(conf)
-        await aiosqlite_delete_all(aiosqlite_dsn)
+    async def _cleanup_async() -> None:
+        if "postgres" in _used_engines:
+            await _asyncpg_delete_all(get_dsn(session.config))
+        if "sqlite_file" in _used_engines:
+            await _aiosqlite_delete_all(get_sqlite_dsn(session.config))
 
-    asyncio.run(_delete_all(session.config))
-    pymysql_delete_all(session.config)
+    if "postgres" in _used_engines or "sqlite_file" in _used_engines:
+        asyncio.run(_cleanup_async())
+    if "mysql" in _used_engines:
+        _pymysql_delete_all(session.config)

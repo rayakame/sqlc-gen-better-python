@@ -68,14 +68,14 @@ reportUninitializedInstanceVariable = true
 
 
 [tool.pytest.ini_options]
-required_plugins = ["pytest-asyncio", "pytest-dependency"]
+required_plugins = ["pytest-asyncio"]
 asyncio_default_fixture_loop_scope = "session"
 
 [tool.coverage.run]
 relative_files = true
 parallel = true
 branch = true
-omit = ["**/*test*.py"]
+omit = ["**/*test*.py", "test/e2e/**"]
 
 
 [tool.coverage.report]
