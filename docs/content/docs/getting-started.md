@@ -132,8 +132,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "postgresql"
     queries: "query.sql"
@@ -158,8 +158,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "postgresql"
     queries: "query.sql"
@@ -184,8 +184,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "postgresql"
     queries: "query.sql"
@@ -210,8 +210,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "sqlite"
     queries: "query.sql"
@@ -236,8 +236,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "sqlite"
     queries: "query.sql"
@@ -262,8 +262,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "mysql"
     queries: "query.sql"
@@ -288,8 +288,8 @@ version: "2"
 plugins:
   - name: python
     wasm:
-      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.0/sqlc-gen-better-python.wasm
-      sha256: d1787aa32e61f2e73c81a4f93b3e5a9beeec918952cff3183fb96313057f58a8
+      url: https://github.com/rayakame/sqlc-gen-better-python/releases/download/v0.9.1/sqlc-gen-better-python.wasm
+      sha256: f1de8191cbbb3739398bfa26652ca1bc8a54a2b82d8dec57a7e5a2445cc1ad81
 sql:
   - engine: "mysql"
     queries: "query.sql"
