@@ -27,5 +27,5 @@ Macros Every sqlc macro is supported …
 
 
 ---
-Generated on 2026-12-02 14:00:36 UTC
+Generated on 2026-12-02 14:24:13 UTC
 Site: https://sqlc-gen-better-python.rayakame.dev/preview/
