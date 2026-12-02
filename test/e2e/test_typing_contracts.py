@@ -39,29 +39,29 @@ if typing.TYPE_CHECKING:
     import turso
     import turso.aio
 
+    from test._generated.driver_aiosqlite.attrs.classes import models as aiosqlite_attrs_models
+    from test._generated.driver_aiosqlite.attrs.classes import queries as aiosqlite_attrs_queries
+    from test._generated.driver_asyncmy.pydantic.classes import models as asyncmy_pydantic_models
+    from test._generated.driver_asyncmy.pydantic.classes import queries as asyncmy_pydantic_queries
+    from test._generated.driver_asyncpg.dataclass.functions import enums as pg_enums
+    from test._generated.driver_asyncpg.dataclass.functions import models as pg_dc_models
+    from test._generated.driver_asyncpg.dataclass.functions import queries as pg_dc_queries
+    from test._generated.driver_asyncpg.dataclass.functions import queries_converters as pg_dc_conv
+    from test._generated.driver_asyncpg.msgspec.classes import models as pg_ms_models
+    from test._generated.driver_asyncpg.msgspec.classes import queries as pg_ms_queries
+    from test._generated.driver_asyncpg.omit_tc.classes import queries_enum_override as pg_omit_tc_cls
+    from test._generated.driver_psycopg_async.dataclass.classes import queries as psycopg_async_queries
+    from test._generated.driver_psycopg_sync.dataclass.functions import models as psycopg_sync_models
+    from test._generated.driver_psycopg_sync.dataclass.functions import queries as psycopg_sync_queries
+    from test._generated.driver_pymysql.dataclass.classes import models as pymysql_cls_models
+    from test._generated.driver_pymysql.dataclass.classes import queries as pymysql_cls_queries
+    from test._generated.driver_pymysql.dataclass.functions import models as pymysql_fn_models
+    from test._generated.driver_pymysql.dataclass.functions import queries as pymysql_fn_queries
+    from test._generated.driver_sqlite3.dataclass.functions import models as sqlite3_models
+    from test._generated.driver_sqlite3.dataclass.functions import queries as sqlite3_queries
+    from test._generated.driver_turso_async.dataclass.functions import queries as turso_async_queries
+    from test._generated.driver_turso_sync.dataclass.classes import queries as turso_sync_queries
     from test.converters import Preferences
-    from test.driver_aiosqlite.attrs.classes import models as aiosqlite_attrs_models
-    from test.driver_aiosqlite.attrs.classes import queries as aiosqlite_attrs_queries
-    from test.driver_asyncmy.pydantic.classes import models as asyncmy_pydantic_models
-    from test.driver_asyncmy.pydantic.classes import queries as asyncmy_pydantic_queries
-    from test.driver_asyncpg.dataclass.functions import enums as pg_enums
-    from test.driver_asyncpg.dataclass.functions import models as pg_dc_models
-    from test.driver_asyncpg.dataclass.functions import queries as pg_dc_queries
-    from test.driver_asyncpg.dataclass.functions import queries_converters as pg_dc_conv
-    from test.driver_asyncpg.msgspec.classes import models as pg_ms_models
-    from test.driver_asyncpg.msgspec.classes import queries as pg_ms_queries
-    from test.driver_asyncpg.omit_tc.classes import queries_enum_override as pg_omit_tc_cls
-    from test.driver_psycopg_async.dataclass.classes import queries as psycopg_async_queries
-    from test.driver_psycopg_sync.dataclass.functions import models as psycopg_sync_models
-    from test.driver_psycopg_sync.dataclass.functions import queries as psycopg_sync_queries
-    from test.driver_pymysql.dataclass.classes import models as pymysql_cls_models
-    from test.driver_pymysql.dataclass.classes import queries as pymysql_cls_queries
-    from test.driver_pymysql.dataclass.functions import models as pymysql_fn_models
-    from test.driver_pymysql.dataclass.functions import queries as pymysql_fn_queries
-    from test.driver_sqlite3.dataclass.functions import models as sqlite3_models
-    from test.driver_sqlite3.dataclass.functions import queries as sqlite3_queries
-    from test.driver_turso_async.dataclass.functions import queries as turso_async_queries
-    from test.driver_turso_sync.dataclass.classes import queries as turso_sync_queries
 
     async def check_asyncpg_contracts(conn: asyncpg.Connection[asyncpg.Record]) -> None:
         one = await pg_dc_queries.get_one_test_postgres_type(conn=conn, id_=1)

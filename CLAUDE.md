@@ -39,9 +39,11 @@ sqlite/turso/mysql-only, `:batch*` is unsupported everywhere.
 
 Generated code targets Python 3.12+ (PEP 695 type aliases and generics,
 `enum.StrEnum`). Generated output must be deterministic and byte-identical
-across runs: CI compares committed fixtures with `sqlc diff`, checks them with
-`ruff format --check`, pyright strict, and ruff, and runs runtime pytest
-suites against real databases.
+across runs: Go golden tests pin representative outputs under
+`internal/testdata/golden/`, and CI builds the WASM plugin, generates all
+driver fixtures on the fly into `test/_generated/`, verifies determinism with
+`sqlc diff`, checks them with `ruff format --check`, `ruff check`, and pyright
+strict, and runs runtime pytest suites against real databases.
 
 ## Commands
 
@@ -55,24 +57,28 @@ make lint-fix   # auto-fix a subset of linters
 make pipelines  # lint-fix + fmt + lint (default goal)
 ```
 
-There is pre-existing golangci-lint debt (~40 issues); when linting your own
-changes, check that no NEW issues appear in the files you touched.
-
-### Building the WASM plugin
-
-After any Go change, the plugin must be rebuilt before `sqlc generate` picks
-it up:
+Update curated golden snapshots after intentional generator output changes:
 
 ```text
-scripts\build\build.bat   # Windows (scripts/build/build.sh on Unix)
+go test ./internal -run TestGolden -update
 ```
 
-This builds with `GOOS=wasip1 GOARCH=wasm`, computes the new SHA-256, patches
-the `sha256:` field in the root `sqlc.yaml` and every `test/driver_*/sqlc.yaml`
-(sqlc refuses to run the plugin on a hash mismatch), and copies the `.wasm`
-into each test driver directory. The driver dir list is hardcoded in both
-build scripts; a new driver dir must also be added there, in noxfile.py
-(`DRIVER_PATHS`), and in ci.yml (job + the ci-done needs list).
+### Building the WASM plugin and generating fixtures
+
+After any Go change, rebuild the WASM plugin and regenerate `test/_generated/`:
+
+```text
+uv run nox -s generate
+```
+
+`scripts/generate_fixtures.py` builds `sqlc-gen-better-python.wasm` with
+`GOOS=wasip1 GOARCH=wasm`, computes its SHA-256, and generates all 9 drivers
+from `test/sql/` into gitignored `test/_generated/`. Pass `-- --drivers <name>`
+for a subset or `-- --verify-determinism` to run `sqlc diff` immediately after
+generation.
+
+`scripts/build/build.sh` (and `scripts/build/build.bat` on Windows) builds the
+root `sqlc-gen-better-python.wasm` and patches the scratch root `sqlc.yaml`.
 
 ### Python (verification of generated code)
 
@@ -80,28 +86,26 @@ Python tooling is uv + nox. One-time setup: `uv sync --group dev`. Requires
 `sqlc` on PATH and Python >= 3.12.
 
 ```text
-uv run nox                    # all default sessions
-uv run nox -s asyncpg         # regenerate test/driver_asyncpg via sqlc, then pyright + ruff on it
-                              # (one session per driver: asyncpg, psycopg_async, psycopg_sync,
-                              #  aiosqlite, sqlite3, turso_sync, turso_async, pymysql, asyncmy)
-uv run nox -s asyncpg_check   # `sqlc diff` variant: verifies committed generated code is up to date
-                              # (CI uses these; every driver has a *_check session)
-uv run nox -s pyright ruff    # type-check / lint the test suite itself
-uv run nox -s pytest          # runtime tests (needs postgres, see below)
+uv run nox                    # generate + ruff_format + pyright + ruff + pytest
+uv run nox -s generate        # build wasm + generate test/_generated/ for all 9 drivers
+uv run nox -s pyright         # strict type-check on tracked files and test/_generated/
+uv run nox -s ruff_check      # non-mutating format + lint check on tracked files and test/_generated/
+uv run nox -s ruff            # format tracked files + check tracked files and test/_generated/
+uv run nox -s pytest          # runtime E2E tests under test/e2e/
 ```
 
 Extra pytest args pass through after `--`, e.g.
-`uv run nox -s pytest -- test/driver_asyncpg/msgspec/test_msgspec_classes.py -k test_name`.
+`uv run nox -s pytest -- test/e2e/test_sqlite_sync.py -k test_name`.
 
-pytest needs a local PostgreSQL (`POSTGRES_URI`, default
-`postgresql://root:187187@localhost:5432/root`) AND a local MySQL
-(`MYSQL_URI`, default `mysql://root:187187@localhost:3306/root`); the
-session-end cleanup connects to both unconditionally. CONTRIBUTING.md has
-`docker run` one-liners for both.
+SQLite and Turso suites run locally without Docker (in-memory by default);
+session-end cleanup only touches engines whose fixtures actually ran.
+PostgreSQL (`POSTGRES_URI`, default `postgresql://root:187187@localhost:5432/root`)
+and MySQL (`MYSQL_URI`, default `mysql://root:187187@localhost:3306/root`)
+suites need matching database servers. CONTRIBUTING.md has `docker run`
+one-liners for both.
 
-The full verification loop after a generator change: `go build ./...` ->
-rebuild wasm -> `uv run nox` -> the nine `*_check` sessions -> commit the
-regenerated fixtures together with the Go change (when told to commit).
+The full verification loop after a generator change: `make tests` ->
+`make lint` -> `uv run nox -s generate pyright ruff_check pytest`.
 
 ### Changelog
 
@@ -207,18 +211,19 @@ buffer is emitted as an extra output file.
 
 ### Test layout
 
-`test/driver_<driver>/` each contain a `sqlc.yaml` generating a matrix of
-codegen blocks (4 model types x `classes`/`functions`, plus special-purpose
-blocks like `omit_tc/` for omit_typechecking_block coverage) from shared
-schema/query files into committed subdirectories. Query .sql files map 1:1 to
-generated Python modules, so edge cases get their own query file when they
-need an isolated module (e.g. adapter-only vs converter-only sqlite
-conversion setups). The generated Python is committed on purpose: CI
-regenerates it (`*_check` sessions use `sqlc diff`), type-checks it with
-pyright in strict mode, lints it with ruff, and runs runtime pytest suites
-(`test_*.py` next to the generated packages). When a Go change alters
-generated output, rebuild the wasm, rerun the driver sessions, and commit the
-regenerated files (when told to commit).
+- `internal/testdata/golden/`: curated Go golden snapshots checked by
+  `internal/golden_test.go` (`go test ./internal -run TestGolden -update`).
+- `test/sql/{postgres,sqlite,mysql}/`: deduplicated SQL schemas and queries
+  for the E2E fixture matrix. Query `.sql` files map 1:1 to generated Python
+  modules, so edge cases get their own query file when they need an isolated
+  module (e.g. adapter-only vs converter-only sqlite conversion setups).
+- `test/_generated/`: gitignored output generated on the fly by
+  `scripts/generate_fixtures.py` (4 model types x `classes`/`functions` plus
+  special-purpose variants like `omit_tc/` and `dbtype/`, with per-variant
+  `ruff.toml` files).
+- `test/e2e/`: parameterized runtime pytest suites (`test_*_{async,sync}.py`)
+  sharing `test/e2e/harness.py`, plus `test/e2e/test_typing_contracts.py`
+  for static `typing.assert_type` verification under pyright strict.
 
 Keep .sql files ASCII-only: multi-byte characters in comments corrupt sqlc's
 byte-offset parameter rewriting and can silently drop `?` placeholders.
@@ -228,11 +233,15 @@ quick manual `sqlc generate` runs during development.
 
 ### Lint config gotchas
 
-- `ruff.toml` is the root config; per-directory `ruff.toml` files under
-  `test/driver_*/<dir>/` extend it to set the matching docstring convention.
-  Never define `[lint.per-file-ignores]` in an extending config: it REPLACES
-  the root's table for that subtree instead of merging. Add patterns to the
-  root config instead.
+- `ruff.toml` is the root config; `scripts/generate_fixtures.py` writes
+  per-variant `ruff.toml` files under `test/_generated/driver_*/<variant>/`
+  extending it to set the matching docstring convention. Never define
+  `[lint.per-file-ignores]` in an extending config: it REPLACES the root's
+  table for that subtree instead of merging. Add patterns to the root config
+  instead.
+- Because `test/_generated/` is gitignored, `ruff` skips it by default;
+  `noxfile.py` passes `--no-respect-gitignore` explicitly when checking
+  `test/_generated/`.
 - Validate ruff changes with `--no-cache`; stale caches have masked real
   failures locally that CI then caught.
 - pyright is configured in `pyproject.toml` (pythonVersion 3.12, strict). Do

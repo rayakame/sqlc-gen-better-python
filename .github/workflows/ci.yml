@@ -15,8 +15,76 @@ concurrency:
 
 jobs:
 
+  build-wasm:
+    name: "Build WASM plugin"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: './go.mod'
+
+      - name: Build WASM binary
+        run: GOOS=wasip1 GOARCH=wasm go build -o sqlc-gen-better-python.wasm plugin/main.go
+
+      - name: Upload wasm artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-artifact
+          path: sqlc-gen-better-python.wasm
+          if-no-files-found: error
+          retention-days: 30
+
+  generate-fixtures:
+    name: "Generate Python test fixtures"
+    needs: [ build-wasm ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download wasm artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm-artifact
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.12"
+          python-version: "3.13"
+
+      - name: Install sqlc
+        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
+        with:
+          sqlc-version: '1.31.1'
+
+      - name: Generate and verify deterministic fixtures
+        run: |
+          uv run --no-project python scripts/generate_fixtures.py --wasm sqlc-gen-better-python.wasm --verify-determinism
+
+      - name: Upload generated fixtures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-fixtures
+          path: test/_generated
+          if-no-files-found: error
+          retention-days: 1
+
   test:
     name: "Run tests via nox"
+    needs: [ generate-fixtures ]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -54,6 +122,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download generated fixtures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-fixtures
+          path: test/_generated
 
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
@@ -94,13 +168,20 @@ jobs:
   # The above copyright notice and this permission notice shall be included in all
   # copies or substantial portions of the Software.
   upload-coverage:
-    needs: [ test ]
+    needs: [ test, generate-fixtures ]
     runs-on: ubuntu-latest
     permissions:
       contents: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download generated fixtures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-fixtures
+          path: test/_generated
+
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -111,23 +192,24 @@ jobs:
       - name: Download coverage
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: .coverage.*
           path: coverages/
 
       - name: Extract individual coverage files
         run: |
           cd coverages
-          
+
           for coverage_dir in ./.coverage.*; do
               mv "$coverage_dir/.coverage" "../$coverage_dir"
               rmdir "$coverage_dir"
           done
-          
+
           cd ..
 
       - name: Combine coverage
         run: |
           uv sync --frozen --only-group coverage
-          
+
           coverage combine
           coverage xml
           coverage report
@@ -138,15 +220,23 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: python
 
-
-
-
-
   ruff:
+    needs: [ generate-fixtures ]
     runs-on: ubuntu-latest
     name: "Run ruff via nox"
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download generated fixtures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-fixtures
+          path: test/_generated
+
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -156,220 +246,33 @@ jobs:
       - name: Run ruff via nox
         run: |
           uv run nox -s ruff_check -- --output-format=github
+
   pyright:
+    needs: [ generate-fixtures ]
     runs-on: ubuntu-latest
     name: "Run pyright via nox"
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download generated fixtures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-fixtures
+          path: test/_generated
+
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.13.12"
           python-version: "3.13"
+
       - name: Run pyright via nox
         run: |
           uv run nox -s pyright
-  asyncpg:
-    runs-on: ubuntu-latest
-    name: "Run asyncpg check via nox"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s asyncpg_check
-  psycopg-async:
-    runs-on: ubuntu-latest
-    name: "Run psycopg_async check via nox"
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s psycopg_async_check
-  psycopg-sync:
-    runs-on: ubuntu-latest
-    name: "Run psycopg_sync check via nox"
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s psycopg_sync_check
-
-  aiosqlite:
-    runs-on: ubuntu-latest
-    name: "Run aiosqlite check via nox"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s aiosqlite_check
-
-  sqlite3:
-    runs-on: ubuntu-latest
-    name: "Run sqlite3 check via nox"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s sqlite3_check
-
-  turso-sync:
-    runs-on: ubuntu-latest
-    name: "Run turso_sync check via nox"
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s turso_sync_check
-
-  turso-async:
-    runs-on: ubuntu-latest
-    name: "Run turso_async check via nox"
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s turso_async_check
-
-  pymysql:
-    runs-on: ubuntu-latest
-    name: "Run pymysql check via nox"
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s pymysql_check
-
-  asyncmy:
-    runs-on: ubuntu-latest
-    name: "Run asyncmy check via nox"
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.12"
-          python-version: "3.13"
-
-      - name: Install sqlc
-        uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5
-        with:
-          sqlc-version: '1.31.1'
-
-      - name: Run sqlc verify via nox
-        run: |
-          uv run nox -s asyncmy_check
 
   go-test:
     runs-on: ubuntu-latest
@@ -420,34 +323,8 @@ jobs:
           # golangci-lint version used locally for make lint.
           version: v2.15.0
 
-  test-build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: './go.mod'
-
-      - name: Make build script executable
-        run: chmod +x scripts/build/build.sh
-
-      - name: Run build.sh
-        run: ./scripts/build/build.sh
-
-      - name: Upload wasm artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wasm-artifact
-          path: sqlc-gen-better-python.wasm
-          if-no-files-found: error
-          retention-days: 30
-
   ci-done:
-    needs: [test, upload-coverage, asyncpg, psycopg-async, psycopg-sync, aiosqlite, sqlite3, turso-sync, turso-async, pymysql, asyncmy, pyright, ruff, go-test, go-lint, test-build]
+    needs: [ build-wasm, generate-fixtures, test, upload-coverage, pyright, ruff, go-test, go-lint ]
     if: always() && !cancelled()
 
     runs-on: ubuntu-latest

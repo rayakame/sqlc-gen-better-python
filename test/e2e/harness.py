@@ -35,7 +35,7 @@ import pydantic
 if typing.TYPE_CHECKING:
     import types
 
-GENERATED_ROOT: typing.Final[str] = "test"
+GENERATED_ROOT: typing.Final[str] = "test._generated"
 ALL_MODELS: typing.Final[tuple[str, ...]] = ("attrs", "dataclass", "msgspec", "pydantic")
 ALL_STYLES: typing.Final[tuple[str, ...]] = ("classes", "functions")
 

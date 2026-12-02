@@ -44,15 +44,11 @@ from test.e2e.harness import load_module
 if typing.TYPE_CHECKING:
     import collections.abc
 
-ASYNCPG_PATH = pathlib.Path(__file__).parent / "driver_asyncpg"
-PSYCOPG_ASYNC_PATH = pathlib.Path(__file__).parent / "driver_psycopg_async"
-PSYCOPG_SYNC_PATH = pathlib.Path(__file__).parent / "driver_psycopg_sync"
-AIOSQLITE_PATH = pathlib.Path(__file__).parent / "driver_aiosqlite"
-SQLITE3_PATH = pathlib.Path(__file__).parent / "driver_sqlite3"
-TURSO_SYNC_PATH = pathlib.Path(__file__).parent / "driver_turso_sync"
-TURSO_ASYNC_PATH = pathlib.Path(__file__).parent / "driver_turso_async"
-PYMYSQL_PATH = pathlib.Path(__file__).parent / "driver_pymysql"
-ASYNCMY_PATH = pathlib.Path(__file__).parent / "driver_asyncmy"
+SQL_PATH = pathlib.Path(__file__).parent / "sql"
+POSTGRES_SCHEMA = SQL_PATH / "postgres" / "schema.sql"
+SQLITE_SYNC_SCHEMA = SQL_PATH / "sqlite" / "schema.sql"
+SQLITE_ASYNC_SCHEMA = SQL_PATH / "sqlite" / "async" / "schema.sql"
+MYSQL_SCHEMA = SQL_PATH / "mysql" / "schema.sql"
 
 _used_engines: set[str] = set()
 
@@ -164,7 +160,7 @@ async def asyncpg_conn(
     _used_engines.add("postgres")
     dsn = get_dsn(request.config)
     conn = await asyncpg.connect(dsn)
-    await conn.execute((ASYNCPG_PATH / "schema.sql").read_text())
+    await conn.execute(POSTGRES_SCHEMA.read_text())
     yield conn
     await conn.execute(_POSTGRES_CLEANUP)
     await conn.close()
@@ -180,7 +176,7 @@ async def psycopg_async_conn(
     _used_engines.add("postgres")
     dsn = get_dsn(request.config)
     conn = await psycopg.AsyncConnection.connect(dsn, autocommit=True)
-    schema = typing.cast("typing.LiteralString", (PSYCOPG_ASYNC_PATH / "schema.sql").read_text())
+    schema = typing.cast("typing.LiteralString", POSTGRES_SCHEMA.read_text())
     await conn.execute(schema)
     yield conn
     await conn.execute(_POSTGRES_CLEANUP)
@@ -197,7 +193,7 @@ def psycopg_sync_conn(
     _used_engines.add("postgres")
     dsn = get_dsn(request.config)
     conn = psycopg.connect(dsn, autocommit=True)
-    schema = typing.cast("typing.LiteralString", (PSYCOPG_SYNC_PATH / "schema.sql").read_text())
+    schema = typing.cast("typing.LiteralString", POSTGRES_SCHEMA.read_text())
     conn.execute(schema)
     yield conn
     conn.execute(_POSTGRES_CLEANUP)
@@ -212,7 +208,7 @@ def sqlite3_conn(
     if dsn != ":memory:":
         _used_engines.add("sqlite_file")
     conn = sqlite3.connect(dsn, detect_types=sqlite3.PARSE_DECLTYPES)
-    conn.executescript((SQLITE3_PATH / "schema.sql").read_text())
+    conn.executescript(SQLITE_SYNC_SCHEMA.read_text())
     conn.commit()
     yield conn
     conn.executescript(
@@ -230,7 +226,7 @@ async def aiosqlite_conn(
     if dsn != ":memory:":
         _used_engines.add("sqlite_file")
     conn = await aiosqlite.connect(dsn, detect_types=sqlite3.PARSE_DECLTYPES)
-    await conn.executescript((AIOSQLITE_PATH / "schema.sql").read_text())
+    await conn.executescript(SQLITE_ASYNC_SCHEMA.read_text())
     await conn.commit()
     yield conn
     await conn.executescript("DELETE FROM test_sqlite_types;DELETE FROM test_inner_sqlite_types;DELETE FROM test_type_override;DELETE FROM test_slice;")
@@ -241,7 +237,7 @@ async def aiosqlite_conn(
 @pytest.fixture(scope="session")
 def turso_sync_conn() -> collections.abc.Generator[turso.Connection, typing.Any]:
     conn = turso.connect(":memory:")
-    conn.executescript((TURSO_SYNC_PATH / "schema.sql").read_text())
+    conn.executescript(SQLITE_SYNC_SCHEMA.read_text())
     conn.commit()
     yield conn
     conn.close()
@@ -250,7 +246,7 @@ def turso_sync_conn() -> collections.abc.Generator[turso.Connection, typing.Any]
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def turso_async_conn() -> collections.abc.AsyncGenerator[turso.aio.Connection, typing.Any]:
     conn = await turso.aio.connect(":memory:")
-    await conn.executescript((TURSO_ASYNC_PATH / "schema.sql").read_text())
+    await conn.executescript(SQLITE_ASYNC_SCHEMA.read_text())
     await conn.commit()
     yield conn
     await conn.close()
@@ -263,7 +259,7 @@ def pymysql_conn(
     _used_engines.add("mysql")
     conn = pymysql.connect(autocommit=True, **get_mysql_kwargs(request.config))
     with conn.cursor() as cur:
-        for stmt in _mysql_statements((PYMYSQL_PATH / "schema.sql").read_text()):
+        for stmt in _mysql_statements(MYSQL_SCHEMA.read_text()):
             cur.execute(stmt)
     yield conn
     with conn.cursor() as cur:
@@ -279,7 +275,7 @@ async def asyncmy_conn(
     _used_engines.add("mysql")
     conn = await asyncmy.connect(autocommit=True, **get_mysql_kwargs(request.config))  # pyright: ignore[reportUnknownMemberType]
     async with conn.cursor() as cur:
-        for stmt in _mysql_statements((ASYNCMY_PATH / "schema.sql").read_text()):
+        for stmt in _mysql_statements(MYSQL_SCHEMA.read_text()):
             await cur.execute(stmt)  # pyright: ignore[reportUnknownMemberType]
     yield conn
     async with conn.cursor() as cur:
@@ -291,7 +287,7 @@ async def asyncmy_conn(
 def _pymysql_delete_all(config: pytest.Config) -> None:
     conn = pymysql.connect(autocommit=True, **get_mysql_kwargs(config))
     with conn.cursor() as cur:
-        for stmt in _mysql_statements((PYMYSQL_PATH / "schema.sql").read_text()):
+        for stmt in _mysql_statements(MYSQL_SCHEMA.read_text()):
             cur.execute(stmt)
         for stmt in _MYSQL_CLEANUP:
             cur.execute(stmt)
