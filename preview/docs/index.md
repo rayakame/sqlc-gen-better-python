@@ -41,7 +41,7 @@ Full details in the [feature support reference](/docs/reference/feature-support)
 
 {{< cards >}}
   {{< card link="https://github.com/rayakame/sqlc-gen-better-python/issues" title="Issues" icon="github" subtitle="Report a bug or request a feature." >}}
-  {{< card link="https://discord.gg/hikari" title="Discord" icon="chat" subtitle="Ask a question or share what you built." >}}
+  {{< card link="https://discord.rayakame.dev/" title="Discord" icon="chat" subtitle="Ask a question or share what you built." >}}
   {{< card link="https://github.com/rayakame/sqlc-gen-better-python/blob/main/CHANGELOG.md" title="Changelog" icon="clipboard-check" subtitle="What changed in each release." >}}
 {{< /cards >}}
 
