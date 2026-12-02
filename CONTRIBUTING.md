@@ -25,26 +25,41 @@ uv sync --group dev
 ## How the repo fits together
 
 The plugin itself is Go code under `internal/`, compiled to a WASM binary that `sqlc generate`
-executes. The Python code it generates is committed on purpose: `test/driver_<driver>/` contains
-a `sqlc.yaml` that generates a matrix of model types into committed subdirectories. CI regenerates
-them and fails if the output differs, type-checks them with pyright (strict), lints them with ruff
-and runs runtime test suites against real databases. Never edit generated files by hand - change
-the generator and regenerate.
+executes. The test suite has three layers:
 
-## Building the WASM plugin
+- **Go unit and golden snapshot tests** (`internal/*_test.go`, `internal/testdata/golden/`):
+  fast sub-second tests that pin representative generated output across all drivers, model types,
+  docstring styles, converters, overrides, and options.
+- **On-the-fly generated fixtures** (`test/sql/` -> gitignored `test/_generated/`):
+  `scripts/generate_fixtures.py` builds the WASM binary and runs `sqlc generate` across all 9
+  drivers and 4 model types into `test/_generated/`, plus `sqlc diff` in CI to verify deterministic
+  output. Every generated file is checked by `ruff` (formatting, linting, and per-variant docstring
+  conventions) and `pyright` (strict mode).
+- **Parameterized E2E suites and static typing contracts** (`test/e2e/`):
+  runtime pytest suites against real PostgreSQL, SQLite, Turso, and MySQL instances plus
+  `typing.assert_type` contracts checked by pyright strict.
 
-After any Go change the plugin must be rebuilt, otherwise `sqlc generate` keeps using the old
-binary:
+## Building the WASM plugin and generating fixtures
+
+After any Go change, rebuild the WASM binary and regenerate `test/_generated/` with one command:
+
+```bash
+uv run nox -s generate
+```
+
+Extra arguments pass through after `--`, for example:
+
+```bash
+uv run nox -s generate -- --drivers sqlite3 aiosqlite
+uv run nox -s generate -- --verify-determinism
+```
+
+To rebuild the root `sqlc-gen-better-python.wasm` and update the scratch root `sqlc.yaml` only:
 
 ```bash
 ./scripts/build/build.sh      # Linux/macOS
 .\scripts\build\build.bat     # Windows
 ```
-
-The script builds with `GOOS=wasip1 GOARCH=wasm`, computes the SHA-256 of the new binary, patches
-the `sha256:` field in the root `sqlc.yaml` and every `test/driver_*/sqlc.yaml` (sqlc refuses to
-run a plugin whose hash does not match), and copies the `.wasm` into each test driver directory.
-Commit the updated binaries and yaml files together with your Go change.
 
 ## Go checks
 
@@ -55,30 +70,34 @@ make lint       # golangci-lint run
 make pipelines  # lint-fix + fmt + lint (default goal)
 ```
 
+When a Go change intentionally alters generated output, refresh the curated Go golden snapshots:
+
+```bash
+go test ./internal -run TestGolden -update
+```
+
 `make lint` passes with zero issues on a clean checkout; please keep it that way. CI runs
 the golangci-lint version pinned in `.github/workflows/ci.yml`; use the same one locally
 so `make lint` matches the CI result.
 
 ## Python pipelines
 
-The pipelines are built with `nox`. `uv run nox` runs the default sessions (regeneration,
-pyright, ruff, ruff_format and pytest - everything except the `_check` variants), single
-sessions run with `uv run nox -s name1 name2`:
+The pipelines are built with `nox`. `uv run nox` runs the default sessions (`generate`,
+`ruff_format`, `pyright`, `ruff`, and `pytest`), single sessions run with `uv run nox -s name1 name2`:
 
-| Session                                             | What it does                                                                           |
-|-----------------------------------------------------|----------------------------------------------------------------------------------------|
-| `asyncpg`, `psycopg_async`, `psycopg_sync`, `sqlite3`, `aiosqlite`, `pymysql`, `asyncmy`, `turso_sync`, `turso_async` | Regenerate the driver's test fixtures via sqlc, then pyright + ruff |
-| the `_check` variants of the driver sessions | `sqlc diff` variant: verify the committed generated code is up to date (CI uses these) |
-| `pyright`                                           | Type-check the repository                                                              |
-| `ruff_check`                                        | Non-mutating format + lint check (the CI gate)                                         |
-| `ruff`, `ruff_format`                               | Format and auto-fix the repository - these sessions rewrite files                      |
-| `pytest`                                            | Runtime tests against real databases                                                   |
+| Session       | What it does                                                                  |
+|---------------|-------------------------------------------------------------------------------|
+| `generate`    | Build the WASM plugin and generate all driver fixtures into `test/_generated` |
+| `pyright`     | Type-check the repository and `test/_generated` in strict mode                |
+| `ruff_check`  | Non-mutating format + lint check on tracked files and `test/_generated`       |
+| `ruff`        | Format tracked files and lint both tracked files and `test/_generated`        |
+| `ruff_format` | Format tracked Python files                                                   |
+| `pytest`      | Runtime E2E tests against real databases                                      |
 
-The `pytest` session needs BOTH a local PostgreSQL and a local MySQL - the
-session-end cleanup connects to each unconditionally. The connection URI is read from the
-`POSTGRES_URI` environment variable and defaults to
-`postgresql://root:187187@localhost:5432/root`; set the variable only if your instance
-differs from that. To start a matching instance with docker, run
+SQLite and Turso suites run locally without Docker (using in-memory databases by default).
+The PostgreSQL and MySQL suites read `POSTGRES_URI` (default
+`postgresql://root:187187@localhost:5432/root`) and `MYSQL_URI` (default
+`mysql://root:187187@localhost:3306/root`). To start matching instances with docker, run
 
 ```bash
 docker run --rm --name sqlc-gen-better-python-postgres \
@@ -88,9 +107,6 @@ docker run --rm --name sqlc-gen-better-python-postgres \
   -p 5432:5432 \
   -d postgres
 ```
-
-It also needs a local MySQL for the `pymysql` and `asyncmy` suites, read from
-`MYSQL_URI` with the default `mysql://root:187187@localhost:3306/root`:
 
 ```bash
 docker run --rm --name sqlc-gen-better-python-mysql \
@@ -109,20 +125,19 @@ docker stop sqlc-gen-better-python-mysql
 ```
 
 Extra pytest arguments pass through after `--`, e.g.
-`uv run nox -s pytest -- test/driver_asyncpg/msgspec/test_msgspec_classes.py -k test_name`.
+`uv run nox -s pytest -- test/e2e/test_sqlite_sync.py -k test_name`.
 
 ## The full loop for generator changes
 
 1. Change the Go code and run `make tests` / `make lint`.
-2. Rebuild the WASM plugin (see above).
-3. `uv run nox` - regenerates the fixtures and runs every check on them. The default
-   sessions include `pytest`, so have the PostgreSQL and MySQL from the section above running.
-   The `_check` sessions are not needed locally: they verify committed fixtures
-   against a fresh regeneration, which is what CI does with the files you commit.
-4. If your change affects generated output, add coverage: a query/schema case in the test matrix
-   that pins the new behavior, plus a runtime test where it makes sense. CI gates pull requests
+2. If generated output changed intentionally, update snapshots with
+   `go test ./internal -run TestGolden -update` and review the diff under `internal/testdata/golden/`.
+3. Run `uv run nox` (or `uv run nox -s generate pyright ruff_check pytest`) to build the WASM
+   plugin, regenerate `test/_generated/`, and verify formatting, linting, strict typing, and
+   runtime behavior.
+4. If your change adds a new feature or edge case, add coverage: a golden snapshot case if needed,
+   SQL queries under `test/sql/`, and runtime assertions in `test/e2e/`. CI gates pull requests
    on patch coverage, so aim for covering every branch of code your PR adds.
-5. Commit the regenerated fixtures, wasm binaries and yaml files together with the Go change.
 
 Two gotchas worth knowing: generated output must be byte-identical across runs AND a no-op under
 `ruff format`, and `.sql` files must stay ASCII-only - multi-byte characters in comments corrupt

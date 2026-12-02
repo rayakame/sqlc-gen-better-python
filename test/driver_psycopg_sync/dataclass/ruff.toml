@@ -1,5 +1,0 @@
-extend="../../../ruff.toml"
-
-
-[lint.pydocstyle]
-convention = "google"
