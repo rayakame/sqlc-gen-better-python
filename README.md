@@ -40,7 +40,7 @@ newer** and passes pyright (strict) and ruff.
 - [Guide](https://sqlc-gen-better-python.rayakame.dev/docs/guide/) - every feature, each with real generated output.
 - [Reference](https://sqlc-gen-better-python.rayakame.dev/docs/reference/) - all options, type mappings, and per-driver feature support.
 
-Questions or feedback? Join the [Discord](https://discord.gg/hikari).
+Questions or feedback? Join the [Discord](https://discord.rayakame.dev/).
 
 ## Features
 

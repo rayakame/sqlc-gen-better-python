@@ -24,7 +24,7 @@ layout: hextra-home
 
 <div class="hx:mb-6 hx:flex hx:gap-4 hx:flex-wrap hx:items-center">
 {{< hextra/hero-button text="Documentation" link="docs" >}}
-{{< hextra/hero-button text="Join the Discord" link="https://discord.gg/hikari" style="background: #5865f2;" >}}
+{{< hextra/hero-button text="Join the Discord" link="https://discord.rayakame.dev/" style="background: #5865f2;" >}}
 </div>
 
 <div class="hx:mt-6"></div>
