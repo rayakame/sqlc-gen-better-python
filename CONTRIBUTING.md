@@ -97,7 +97,7 @@ docker run --rm --name sqlc-gen-better-python-mysql \
   -e MYSQL_ROOT_PASSWORD=187187 \
   -e MYSQL_DATABASE=root \
   -p 3306:3306 \
-  -d mysql:9
+  -d mysql:26
 ```
 
 Stop the containers (after running the tests) with the commands below; `--rm` removes a
