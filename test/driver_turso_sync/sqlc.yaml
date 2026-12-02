@@ -3,7 +3,7 @@ plugins:
   - name: python
     wasm:
       url: file://sqlc-gen-better-python.wasm
-      sha256: ea40a229077a701acb2d5282e95d8dd7cf9759ca8fe2558fe7b2fe0062f63627
+      sha256: 8948e3fcc60b587d069aea335353576dcaa5bf2e160fc91c55f8348a693e0857
 sql:
   - schema: schema.sql
     queries:
