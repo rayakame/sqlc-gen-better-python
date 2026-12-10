@@ -321,7 +321,7 @@ jobs:
         with:
           # Dependabot does not update this pin; keep it in sync with the
           # golangci-lint version used locally for make lint.
-          version: v2.15.0
+          version: v2.16.0
 
   ci-done:
     needs: [ build-wasm, generate-fixtures, test, upload-coverage, pyright, ruff, go-test, go-lint ]
