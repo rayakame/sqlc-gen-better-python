@@ -329,7 +329,7 @@ async def _aiosqlite_delete_all(dsn: str) -> None:
     await conn.close()
 
 
-def pytest_sessionfinish(session: pytest.Session, exitstatus: pytest.ExitCode) -> None:  # ruff:ignore[unused-function-argument]
+def pytest_sessionfinish(session: pytest.Session, exitstatus: pytest.ExitCode) -> None:  # ruff:ignore[unused-function-parameter]
     """Clean up only the database engines whose fixtures actually ran."""
 
     async def _cleanup_async() -> None:

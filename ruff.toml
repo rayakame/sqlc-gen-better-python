@@ -17,7 +17,7 @@ ignore = [
 [lint.per-file-ignores]
 "test/**" = [
     "line-too-long",
-    "too-many-arguments",
+    "too-many-parameters",
     #"D", # Docstrings
     "assert", # use of `assert` detected
     "too-many-statements",
@@ -29,7 +29,7 @@ ignore = [
     "call-datetime-now-without-tzinfo",
     "call-date-today",
     "call-datetime-without-tzinfo",
-    "no-self-use"
+    "unused-self"
 ]
 "test/e2e/**" = [
     "any-type", # dynamic importlib dispatch across drivers and model types
@@ -45,7 +45,7 @@ ignore = [
 "**/{classes,functions}/*.py" = [
     "missing-copyright-notice",
     "unsorted-imports",
-    "boolean-type-hint-positional-argument",
+    "boolean-annotated-positional-parameter",
 ]
 # With omit_typechecking_block the annotation-only imports are deliberately
 # emitted at runtime so annotations stay introspectable.
@@ -57,7 +57,7 @@ ignore = [
 ]
 "**/{msgspec}/{classes,functions}/*.py" = [
     # Ruff doesn't understand that we actually documented the exceptions raised when using pep257
-    "docstring-missing-exception",
+    "undocumented-raised-exception",
 ]
 
 
