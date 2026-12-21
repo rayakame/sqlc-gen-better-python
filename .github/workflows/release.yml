@@ -61,7 +61,7 @@ jobs:
           done
 
       - name: Create PR to update README and docs
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           commit-message: "chore: update pinned plugin version to ${{ steps.latest.outputs.output }}"
           branch: "release/update-readme-${{ steps.latest.outputs.output }}"
@@ -98,7 +98,7 @@ jobs:
           echo "\`\`\`" >> release_body.md
 
       - name: Create release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           name: "${{ steps.latest.outputs.output }}"
           tag_name: "refs/tags/${{ steps.latest.outputs.output }}"
